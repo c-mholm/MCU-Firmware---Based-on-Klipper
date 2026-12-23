@@ -88,11 +88,10 @@ suite(void)
         assert(carto_touch_guard_health(&g, &d, base + 200u * CONV, 1 + gap)
                == CARTO_FAULT_EXPIRED);
     }
-    // Very soft contact is never reported as sensor loss and always stops
+    // The detector misses this very soft contact, so the time limit must stop it
     fill(s, 0, 300, 2000); fill(s, 300, 1600, 1600);
     r = run(s, 1600, 0, 900, &at);
-    assert((r == 0xff || r == CARTO_FAULT_EXPIRED
-            || r == CARTO_FAULT_TIME_LIMIT) && at >= 300 && at <= 900);
+    assert(r == CARTO_FAULT_TIME_LIMIT && at == 900);
     // Health is not judged before the approach has settled
     carto_touch_init(&d, 1000);
     for (int i = 0; i < 200; i++) {

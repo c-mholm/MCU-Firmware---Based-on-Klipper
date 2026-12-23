@@ -27,6 +27,7 @@
 #define CARTO_FAULT_BLIND       3u  // Noise hides the approach slope
 #define CARTO_FAULT_EXPIRED     4u  // Slope dropped but contact never confirmed
 #define CARTO_FAULT_NO_GUARD    5u  // Touch started without a valid time limit
+#define CARTO_FAULT_BUSY        6u  // Home command while already homing
 
 // Self-calibrating fixed-point LDC1612 touch detector state.
 // Shared unchanged between V4 (STM32G431, 606.94 Hz) and V3 (STM32F042,

@@ -398,11 +398,16 @@ DECL_COMMAND(command_cartographer_touch_guard,
 void
 command_idm_home(uint32_t *args)
 {
+    // The host always stops one homing move before starting the next. If not,
+    // halt the running move, and refuse the new one through its own trsync.
+    uint8_t busy = idm_home_flag;
+    if (busy && idm_ts)
+        trsync_do_trigger(idm_ts, CARTO_TOUCH_FAULT_REASON);
     idm_ts = trsync_oid_lookup(args[0]);
     idm_trigger_reason = args[1];
     idm_trigger_invert = args[2];
     trigger_threshold = args[3];
-    trigger_method = args[4] != 0u;
+    trigger_method = args[4] != 0u || busy;
     carto_touch_init(&touch_state, trigger_threshold);
     touch_fire_clock = 0u;
     touch_grid_clock = timer_read_time();
@@ -411,6 +416,8 @@ command_idm_home(uint32_t *args)
         touch_state.fault = carto_touch_guard_begin(
             &touch_guard, &touch_guard_pending, timer_read_time()
             , timer_from_us(TOUCH_GUARD_MAX_US));
+    if (busy)
+        touch_state.fault = CARTO_FAULT_BUSY;
     touch_guard_pending.armed = 0;
     idm_home_flag = 1;
     if (trigger_method)

@@ -12,7 +12,9 @@
 #define MS (170000u)
 
 uint32_t now;                   // Simulated MCU clock
-static struct trsync ts;
+// Like src/trsync.c: a trigger only counts while armed, and only once
+static struct trsync ts[3];
+static int ts_armed[3], ts_reason[3];
 static int trig_reason;
 static uint32_t trig_clock;
 static struct timer *armed;
@@ -31,10 +33,14 @@ int sched_check_wake(struct task_wake *w)
 { (void)w; int r = woken; woken = 0; return r; }
 void sched_del_timer(struct timer *t) { if (armed == t) armed = NULL; }
 void sched_add_timer(struct timer *t) { armed = t; }
-struct trsync *trsync_oid_lookup(uint8_t oid) { (void)oid; return &ts; }
+struct trsync *trsync_oid_lookup(uint8_t oid) { return &ts[oid]; }
 void trsync_do_trigger(struct trsync *t, uint8_t reason)
 {
-    assert(t == &ts);
+    int i = t - ts;
+    if (!ts_armed[i])
+        return;
+    ts_armed[i] = 0;
+    ts_reason[i] = reason;
     if (!trig_reason) {
         trig_reason = reason;
         trig_clock = now;
@@ -106,6 +112,7 @@ reset(uint32_t start)
 {
     now = start;
     command_idm_stop_home(NULL);
+    memset(ts_reason, 0, sizeof(ts_reason));
     trig_reason = i2c_reads = sensor_dead = sensor_err = 0;
     conv_start = start;
     last_read_conv = 0;
@@ -122,10 +129,17 @@ guard(uint32_t from, uint32_t to)
 }
 
 static void
+home_oid(int oid, int touch)
+{
+    ts_armed[oid] = 1;
+    uint32_t a[] = {oid, 1, 0, 1000, touch};
+    command_idm_home(a);
+}
+
+static void
 home(int touch)
 {
-    uint32_t a[] = {1, 1, 0, 1000, touch};
-    command_idm_home(a);
+    home_oid(1, touch);
 }
 
 static void
@@ -153,6 +167,13 @@ suite(uint32_t start)
     home(1);
     assert(trig_reason == 3 && touch_state.fault == CARTO_FAULT_NO_GUARD);
 
+    // Neither does it survive a shutdown
+    reset(start);
+    guard(motion_start, motion_start + 1300 * MS);
+    idm_shutdown();
+    home(1);
+    assert(trig_reason == 3 && touch_state.fault == CARTO_FAULT_NO_GUARD);
+
     // No contact: stopped at the deadline
     reset(start);
     after = 1.0;
@@ -172,6 +193,27 @@ suite(uint32_t start)
     run_until(start + 8000 * MS);
     assert(trig_reason == 3 && touch_state.fault == CARTO_FAULT_TIME_LIMIT);
     assert(trig_clock - (motion_start + 1300 * MS) < 2 * MS);
+
+    // A second home command stops the running move and is itself refused, also
+    // when it asks for scan homing or brings a valid guard
+    for (int touch = 0; touch < 2; touch++) {
+        reset(start);
+        guard(motion_start, motion_start + 1300 * MS);
+        home(1);
+        run_until(motion_start + 500 * MS);
+        guard(motion_start, motion_start + 5000 * MS);
+        home_oid(2, touch);
+        assert(ts_reason[1] == 3 && ts_reason[2] == 3);
+        assert(touch_state.fault == CARTO_FAULT_BUSY);
+        command_idm_stop_home(NULL);
+    }
+
+    // Motion starting 60 ms later than announced is not mistaken for a fault
+    reset(start);
+    guard(motion_start - 60 * MS, motion_start + 1300 * MS);
+    home(1);
+    run_until(start + 3000 * MS);
+    assert(trig_reason == 1 && (int32_t)(trig_clock - contact_at) > 0);
 
     // Sensor stops converting mid-move: halted within ~10 ms
     reset(start);
