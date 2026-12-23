@@ -126,7 +126,6 @@ static int
 carto_touch_step(struct carto_touch *d, int32_t x, int is_real)
 {
     unsigned i = (d->ring_idx + 1u) & CARTO_TOUCH_AVG_RING_MASK;
-    d->cand_expired = 0;
     d->ring_idx = (uint8_t)i;
     d->raw_ring[i & CARTO_TOUCH_RAW_RING_MASK] = x;
     if (d->seq_samples < 255u)
@@ -282,7 +281,8 @@ carto_touch_step(struct carto_touch *d, int32_t x, int is_real)
 
         if (deficit < -(noise * CARTO_TOUCH_CANCEL_NOISE_MULT)
             || d->cand_age >= CARTO_TOUCH_CAND_MAX_AGE) {
-            d->cand_expired = d->cand_age >= CARTO_TOUCH_CAND_MAX_AGE;
+            if (d->cand_age >= CARTO_TOUCH_CAND_MAX_AGE)
+                d->cand_expired = 1;
             carto_touch_cancel(d);
         } else {
             d->cand_age++;
@@ -319,6 +319,8 @@ carto_touch_tick(struct carto_touch *d, uint32_t raw, uint8_t valid,
 {
     if (d->fault || d->fired)
         return d->fired;
+    // Latched for the whole tick, which may process several conversions
+    d->cand_expired = 0;
 
     // 1. Account for any timing-gap losses preceding this sample first.
     if (missed > 0u && carto_touch_record_streak(d, missed))

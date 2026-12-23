@@ -61,7 +61,7 @@ struct carto_touch {
     uint8_t confirm_req_mask;   // Required mask bits (0x01 high SNR, 0x0C low)
     uint8_t fired;              // Latched 1 once contact is confirmed
     uint8_t fault;              // Latched CARTO_FAULT_ code (0 = none)
-    uint8_t cand_expired;       // A candidate reached CAND_MAX_AGE this sample
+    uint8_t cand_expired;       // A candidate reached CAND_MAX_AGE this tick
 };
 
 // Initialize/reset detector state for a new touch move. `threshold` is

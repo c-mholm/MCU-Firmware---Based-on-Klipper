@@ -16,10 +16,11 @@ static int
 run(const int32_t *slope, int n, int32_t noise, int limit, int *at)
 {
     struct carto_touch d;
-    struct carto_touch_guard g = {0};
+    struct carto_touch_guard g = {0}, p = {0};
     carto_touch_init(&d, 1000);
-    carto_touch_guard_set(&g, base, base + (uint32_t)limit * CONV, SETTLE);
-    assert(carto_touch_guard_begin(&g, base - 1000, MAX_TICKS) == 0);
+    carto_touch_guard_set(&p, base, base + (uint32_t)limit * CONV, SETTLE);
+    assert(carto_touch_guard_begin(&g, &p, base - 1000, MAX_TICKS) == 0);
+    assert(!p.armed);
     int32_t x = 33000000;
     for (int i = 0; i < n; i++) {
         uint32_t now = base + (uint32_t)i * CONV;
@@ -32,7 +33,7 @@ run(const int32_t *slope, int n, int32_t noise, int limit, int *at)
             return 0xff;
         if (d.fault)
             return d.fault;
-        f = carto_touch_guard_health(&g, &d, now);
+        f = carto_touch_guard_health(&g, &d, now, 1);
         if (f)
             return f;
     }
@@ -59,22 +60,44 @@ suite(void)
     fill(s, 0, 1600, 2000);
     r = run(s, 1600, 0, 700, &at);
     assert(r == CARTO_FAULT_TIME_LIMIT && at == 700);
-    // Contact hidden inside heavy noise is halted by the blind check
+    // Contact hidden inside heavy noise is halted by the blind check, 32
+    // conversions after the health check starts
     fill(s, 0, 300, 100); fill(s, 300, 1600, 0);
     r = run(s, 1600, 400, 1500, &at);
-    assert(r != 0 && r != CARTO_FAULT_TIME_LIMIT && at < 360);
-    // Very soft contact: something must stop it no later than the limit
+    int settled = (SETTLE + CONV - 1) / CONV;
+    assert(r == CARTO_FAULT_BLIND && at == settled + 31);
+    // Contact that keeps 88% of the slope opens a candidate that never confirms
+    fill(s, 0, 300, 2000); fill(s, 300, 1600, 0);
+    struct carto_touch d;
+    struct carto_touch_guard g = {0}, p = {0};
+    for (int gap = 0; gap < 2; gap++) {
+        // Force a candidate at its age limit, then let it expire. With gap=1
+        // the expiry happens on an interpolated step and must survive the tick
+        carto_touch_init(&d, 1000);
+        int32_t x = 33000000;
+        for (int i = 0; i < 200; i++)
+            carto_touch_tick(&d, x += 2000, 1, 0);
+        d.cand_age = 112;
+        d.cand_slope = 2000;
+        d.cand_deficit_need = 1 << 28;
+        d.cand_pred_anchor = x + 1000;
+        carto_touch_tick(&d, x + 2000 * (1 + gap), 1, gap);
+        assert(d.cand_expired && !d.fired);
+        carto_touch_guard_set(&p, base, base + 1000u * CONV, SETTLE);
+        assert(!carto_touch_guard_begin(&g, &p, base, MAX_TICKS));
+        assert(carto_touch_guard_health(&g, &d, base + 200u * CONV, 1 + gap)
+               == CARTO_FAULT_EXPIRED);
+    }
+    // Very soft contact is never reported as sensor loss and always stops
     fill(s, 0, 300, 2000); fill(s, 300, 1600, 1600);
     r = run(s, 1600, 0, 900, &at);
-    assert(r != 0 && at <= 900);
-    // Standing still before the approach is not reported as blind
-    struct carto_touch d;
-    struct carto_touch_guard g = {0};
+    assert((r == 0xff || r == CARTO_FAULT_EXPIRED
+            || r == CARTO_FAULT_TIME_LIMIT) && at >= 300 && at <= 900);
+    // Health is not judged before the approach has settled
     carto_touch_init(&d, 1000);
-    carto_touch_guard_set(&g, base, base + 1000u * CONV, SETTLE);
     for (int i = 0; i < 200; i++) {
-        carto_touch_tick(&d, 33000000 + (i & 1), 1, 0);
-        assert(!carto_touch_guard_health(&g, &d, base - (200u - i) * CONV));
+        assert(!carto_touch_tick(&d, 33000000 + (i & 1), 1, 0));
+        assert(!carto_touch_guard_health(&g, &d, base - (200u - i) * CONV, 1));
     }
 }
 
@@ -86,18 +109,18 @@ main(void)
     for (int i = 0; i < 4; i++) {
         base = bases[i];
         suite();
-        struct carto_touch_guard g = {0};
+        struct carto_touch_guard g = {0}, p = {0};
         // Fail closed: missing, expired, inverted and oversized windows
-        assert(carto_touch_guard_begin(&g, base, MAX_TICKS)
+        assert(carto_touch_guard_begin(&g, &p, base, MAX_TICKS)
                == CARTO_FAULT_NO_GUARD);
-        carto_touch_guard_set(&g, base, base + 100, SETTLE);
-        assert(carto_touch_guard_begin(&g, base + 100, MAX_TICKS)
+        carto_touch_guard_set(&p, base, base + 100, SETTLE);
+        assert(carto_touch_guard_begin(&g, &p, base + 100, MAX_TICKS)
                == CARTO_FAULT_NO_GUARD);
-        carto_touch_guard_set(&g, base + 200, base + 100, SETTLE);
-        assert(carto_touch_guard_begin(&g, base, MAX_TICKS)
+        carto_touch_guard_set(&p, base + 200, base + 100, SETTLE);
+        assert(carto_touch_guard_begin(&g, &p, base, MAX_TICKS)
                == CARTO_FAULT_NO_GUARD);
-        carto_touch_guard_set(&g, base, base + MAX_TICKS + 1, SETTLE);
-        assert(carto_touch_guard_begin(&g, base, MAX_TICKS)
+        carto_touch_guard_set(&p, base, base + MAX_TICKS + 1, SETTLE);
+        assert(carto_touch_guard_begin(&g, &p, base, MAX_TICKS)
                == CARTO_FAULT_NO_GUARD);
     }
     printf("touch guard: all tests passed\n");

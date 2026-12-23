@@ -9,3 +9,9 @@ ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
     test/touch_guard/test_guard.c src/stm32/cartographer_touch.c \
     src/stm32/cartographer_touch_guard.c
 "$out/t"
+cp src/stm32/cartograpgher_G431.c src/stm32/cartographer_touch*.h "$out"
+${CC:-cc} -std=gnu11 -Wall -fsanitize=undefined -fno-sanitize-recover=all \
+    -Itest/touch_guard/stubs -I"$out" -o "$out/p" \
+    test/touch_guard/test_poll.c src/stm32/cartographer_touch.c \
+    src/stm32/cartographer_touch_guard.c
+"$out/p"
