@@ -94,7 +94,7 @@ carto_touch_handle_large_gap(struct carto_touch *d)
     // halts motion safely instead of going blind for another 24-sample warmup.
     if (d->total_samples >= CARTO_TOUCH_WARMUP_SAMPLES
         || ++d->startup_resets >= CARTO_TOUCH_MAX_STARTUP_RESETS) {
-        d->fault = 1;
+        d->fault = CARTO_FAULT_SENSOR;
         return;
     }
     d->seq_samples = 0;
@@ -126,6 +126,7 @@ static int
 carto_touch_step(struct carto_touch *d, int32_t x, int is_real)
 {
     unsigned i = (d->ring_idx + 1u) & CARTO_TOUCH_AVG_RING_MASK;
+    d->cand_expired = 0;
     d->ring_idx = (uint8_t)i;
     d->raw_ring[i & CARTO_TOUCH_RAW_RING_MASK] = x;
     if (d->seq_samples < 255u)
@@ -281,6 +282,7 @@ carto_touch_step(struct carto_touch *d, int32_t x, int is_real)
 
         if (deficit < -(noise * CARTO_TOUCH_CANCEL_NOISE_MULT)
             || d->cand_age >= CARTO_TOUCH_CAND_MAX_AGE) {
+            d->cand_expired = d->cand_age >= CARTO_TOUCH_CAND_MAX_AGE;
             carto_touch_cancel(d);
         } else {
             d->cand_age++;
@@ -293,12 +295,19 @@ carto_touch_step(struct carto_touch *d, int32_t x, int is_real)
     return 0;
 }
 
+int
+carto_touch_is_blind(const struct carto_touch *d)
+{
+    int32_t slope = d->slope_ema_q3 >> 3;
+    return slope <= ((CARTO_TOUCH_ARM_GATE_STEADY * d->last_noise) >> 3);
+}
+
 static int
 carto_touch_record_streak(struct carto_touch *d, uint8_t count)
 {
     d->bad_streak += count;
     if (d->bad_streak > CARTO_TOUCH_MAX_BAD_STREAK) {
-        d->fault = 1;
+        d->fault = CARTO_FAULT_SENSOR;
         return 1;
     }
     return 0;

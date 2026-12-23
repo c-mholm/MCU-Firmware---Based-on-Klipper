@@ -8,6 +8,7 @@
 #include "internal.h" // GPIO
 #include "board/irq.h" // irq_disable
 #include "cartographer_touch.h"
+#include "cartographer_touch_guard.h"
 #define LDC_REG_STATUS        0x18
 #define LDC_STATUS_UNREAD0    (1 << 3)
 // STATUS bits 13:11 (ERR_UR/OR/WD); excludes ERR_CHAN (15:14) & AHE/ALE (10:9)
@@ -32,6 +33,10 @@
 // HOST_REQUEST on v0.12/SimpleAF, so it halts steppers immediately without
 // being ENDSTOP_HIT (1) or COMMS_TIMEOUT (4 on current Klipper, 2 on v0.12).
 #define CARTO_TOUCH_FAULT_REASON 3
+// Longest accepted touch window, and the time after the approach starts before
+// detector health is judged (acceleration and filter settling)
+#define TOUCH_GUARD_MAX_US    10000000
+#define TOUCH_GUARD_SETTLE_US 200000
 #if CONFIG_FOR_K1
 #define STREAM_MIN_US         4000
 #endif
@@ -39,6 +44,7 @@
 DECL_CONSTANT("CARTOGRAPHER_SENSOR_FREQ_DIVISOR", 8);
 DECL_CONSTANT("CARTOGRAPHER_ADC_SMOOTH_COUNT", 16);
 DECL_CONSTANT("CARTOGRAPHER_TOUCH_VERSION", 2);
+DECL_CONSTANT("CARTOGRAPHER_TOUCH_GUARD", 1);
 DECL_CONSTANT("CARTOGRAPHER_TOUCH_CONV_TICKS", LDC_CONV_TICKS);
 uint32_t trigger_freq=33784425,untrigger_freq=33581718;
 uint8_t idm_trigger_reason,idm_trigger_invert;
@@ -57,6 +63,7 @@ uint8_t trigger_method=0;
 uint8_t idm_home_flag=0;//归零flag
 uint32_t trigger_threshold=1000;
 static struct carto_touch touch_state;
+static struct carto_touch_guard touch_guard;
 static uint32_t touch_fire_clock;
 static uint32_t touch_grid_clock;
 // 0 = empty, 1 = unlocked, 2 = locked onto hardware conversion grid
@@ -170,6 +177,7 @@ wake_poll_now(void)
 void
 idm_shutdown(void)
 {
+    touch_guard.armed = 0;
     idm_home_flag = 0;
     idm_ts = NULL;
     idm_status = 0;
@@ -263,6 +271,20 @@ reassert_touch_trigger(void)
         trsync_do_trigger(idm_ts, CARTO_TOUCH_FAULT_REASON);
 }
 
+// Enforce the host's time limit. Runs on every poll, before any sensor access,
+// so it does not depend on conversions arriving.
+static void
+check_touch_time(void)
+{
+    if (touch_state.fired || touch_state.fault)
+        return;
+    uint8_t fault = carto_touch_guard_time(&touch_guard, timer_read_time());
+    if (!fault)
+        return;
+    touch_state.fault = fault;
+    reassert_touch_trigger();
+}
+
 static void
 check_touch_stall(uint32_t clock)
 {
@@ -335,6 +357,9 @@ process_touch_sample(uint32_t clock, uint32_t data, uint8_t valid,
     }
     if (carto_touch_tick(&touch_state, data, valid, missed))
         touch_fire_clock = (touch_grid_state == 2u) ? touch_grid_clock : clock;
+    else if (!touch_state.fault)
+        touch_state.fault = carto_touch_guard_health(&touch_guard, &touch_state
+                                                     , clock);
     reassert_touch_trigger();
 }
 
@@ -353,6 +378,15 @@ process_scan_home_sample(uint32_t data)
 }
 
 void
+command_cartographer_touch_guard(uint32_t *args)
+{
+    carto_touch_guard_set(&touch_guard, args[0], args[1]
+                          , timer_from_us(TOUCH_GUARD_SETTLE_US));
+}
+DECL_COMMAND(command_cartographer_touch_guard,
+             "cartographer_touch_guard start_clock=%u end_clock=%u");
+
+void
 command_idm_home(uint32_t *args)
 {
     idm_ts = trsync_oid_lookup(args[0]);
@@ -364,6 +398,10 @@ command_idm_home(uint32_t *args)
     touch_fire_clock = 0u;
     touch_grid_clock = timer_read_time();
     touch_grid_state = 0u;
+    if (trigger_method)
+        touch_state.fault = carto_touch_guard_begin(
+            &touch_guard, timer_read_time(), timer_from_us(TOUCH_GUARD_MAX_US));
+    touch_guard.armed = 0;
     idm_home_flag = 1;
     wake_poll_now();
 }
@@ -417,6 +455,8 @@ idm_poll_task(void)
         next_report_time = clock;
         report_time_invalid = 0;
     }
+    if (idm_home_flag && trigger_method)
+        check_touch_time();
     uint16_t status = readRegister(LDC_REG_STATUS);
     if (!(status & LDC_STATUS_UNREAD0)) {
         if (idm_home_flag && trigger_method)

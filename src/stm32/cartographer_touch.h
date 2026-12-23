@@ -21,6 +21,13 @@
 #define CARTO_TOUCH_MAX_BAD_STREAK  10u
 #define CARTO_TOUCH_MAX_RAW         0x0FFFFFFFu
 
+// Values of `fault`. Any nonzero value halts the move.
+#define CARTO_FAULT_SENSOR      1u  // LDC1612 error or lost conversions
+#define CARTO_FAULT_TIME_LIMIT  2u  // No contact within the host's time limit
+#define CARTO_FAULT_BLIND       3u  // Noise hides the approach slope
+#define CARTO_FAULT_EXPIRED     4u  // Slope dropped but contact never confirmed
+#define CARTO_FAULT_NO_GUARD    5u  // Touch started without a valid time limit
+
 // Self-calibrating fixed-point LDC1612 touch detector state.
 // Shared unchanged between V4 (STM32G431, 606.94 Hz) and V3 (STM32F042,
 // 685.48 Hz).
@@ -53,7 +60,8 @@ struct carto_touch {
     uint8_t confirm_mask;       // Post-holdoff fast-slope pass history (bit0=t)
     uint8_t confirm_req_mask;   // Required mask bits (0x01 high SNR, 0x0C low)
     uint8_t fired;              // Latched 1 once contact is confirmed
-    uint8_t fault;              // Latched 1 on unrecoverable sensor loss
+    uint8_t fault;              // Latched CARTO_FAULT_ code (0 = none)
+    uint8_t cand_expired;       // A candidate reached CAND_MAX_AGE this sample
 };
 
 // Initialize/reset detector state for a new touch move. `threshold` is
@@ -70,5 +78,9 @@ void carto_touch_init(struct carto_touch *d, uint32_t threshold);
 // return and halt motion immediately (non-ENDSTOP_HIT trsync trigger) if set.
 int carto_touch_tick(struct carto_touch *d, uint32_t raw, uint8_t valid,
                      uint8_t missed);
+
+// Returns 1 if noise is currently too high, or the approach slope too low, for
+// the detector to open a contact candidate.
+int carto_touch_is_blind(const struct carto_touch *d);
 
 #endif // __STM32_CARTOGRAPHER_TOUCH_H
