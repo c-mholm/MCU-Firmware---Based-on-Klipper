@@ -1,3 +1,28 @@
+# Cartographer firmware, `trident-touch` branch
+
+> [!WARNING]
+> **Experimental, unofficial fork. Not supported by Cartographer3D.**
+> Tested on one printer only: a Voron Trident with a **Cartographer V4 on CAN (1 Mbit)**.
+> The V3 and USB builds have not been tested. A probe firmware fault can drive the nozzle into the bed.
+> Use it at your own risk, and keep a hand on the power switch for the first touches.
+
+**Use it only together with the matching plugin: [cartographer3d-plugin, `trident-touch`](https://github.com/c-mholm/cartographer3d-plugin/tree/trident-touch).**
+
+Based on [Cartographer3D/MCU-Firmware---Based-on-Klipper](https://github.com/Cartographer3D/MCU-Firmware---Based-on-Klipper)
+and the adaptive touch detector from [Jacob10383's `feat/touch-v2`](https://github.com/Jacob10383/MCU-Firmware---Based-on-Klipper) branch, which does the actual detection work.
+
+Added here:
+
+- A time limit for every touch, independent of the detector. The move is stopped if no contact is found in time.
+- A fault when the detector is blind (too much noise) or has lost track of the signal, instead of silently continuing.
+- A new home command is refused while one is already running.
+
+Host tests for the guard: `test/touch_guard/run.sh`.
+
+License: GPL-3.0, see [COPYING](COPYING). The original Klipper README follows.
+
+---
+
 Welcome to the Klipper project!
 
 [![Klipper](docs/img/klipper-logo-small.png)](https://www.klipper3d.org/)
