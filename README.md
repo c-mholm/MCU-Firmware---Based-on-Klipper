@@ -19,6 +19,8 @@ Added here:
 
 Host tests for the guard: `test/touch_guard/run.sh`.
 
+The changes in this fork were written with Claude (Anthropic) and safety-reviewed by OpenAI Codex (gpt-6.3-astra).
+
 License: GPL-3.0, see [COPYING](COPYING). The original Klipper README follows.
 
 ---
