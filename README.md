@@ -1,5 +1,10 @@
 # Cartographer firmware, `trident-touch` branch
 
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](COPYING)
+![Status: experimental](https://img.shields.io/badge/status-experimental-orange)
+![Based on 6.2.0](https://img.shields.io/badge/based%20on-6.2.0-lightgrey)
+![Probe: Cartographer V4](https://img.shields.io/badge/probe-Cartographer%20V4-lightgrey)
+
 > [!WARNING]
 > **Experimental, unofficial fork. Not supported by Cartographer3D.**
 > Tested on one printer only: a Voron Trident with a **Cartographer V4 on CAN (1 Mbit)**.
