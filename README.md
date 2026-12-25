@@ -3,6 +3,7 @@
 > [!WARNING]
 > **Experimental, unofficial fork. Not supported by Cartographer3D.**
 > Tested on one printer only: a Voron Trident with a **Cartographer V4 on CAN (1 Mbit)**.
+> So far: about 400 touches, one bed calibration and two single-layer test prints. No long prints yet.
 > The V3 and USB builds have not been tested. A probe firmware fault can drive the nozzle into the bed.
 > Use it at your own risk, and keep a hand on the power switch for the first touches.
 
@@ -18,6 +19,8 @@ Added here:
 - A new home command is refused while one is already running.
 
 Host tests for the guard: `test/touch_guard/run.sh`.
+
+Works with [klipper-mesh-correction](https://github.com/c-mholm/klipper-mesh-correction), which uses Touch to correct the scan mesh. It is optional and also works with the official firmware.
 
 The changes in this fork were written with Claude (Anthropic) and safety-reviewed by OpenAI Codex (gpt-6.3-astra).
 
